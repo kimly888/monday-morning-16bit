@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Monday Morning: a 16-bit Three.js virtual office that turns simulated digital workload into physical chaos."
+    />
+    <title>Monday Morning 16-bit</title>
+    <link rel="stylesheet" href="./src/styles.css" />
+  </head>
+  <body data-started="false" data-mode="calm">
+    <canvas id="game-canvas" aria-label="Monday Morning 16-bit Three.js game scene"></canvas>
+    <div class="pixel-vignette" aria-hidden="true"></div>
+    <div class="scanlines" aria-hidden="true"></div>
+
+    <main class="hud" aria-live="polite">
+      <header class="brand-lockup">
+        <p class="eyebrow">GPT-5.5 + CODEX HACKATHON</p>
+        <h1>MONDAY MORNING</h1>
+        <div class="title-rule" aria-hidden="true"></div>
+      </header>
+
+      <aside class="left-panel pixel-panel">
+        <section class="chaos-card" aria-label="Chaos meter">
+          <div class="panel-label">CHAOS</div>
+          <div class="chaos-value"><span id="chaosValue">18</span>%</div>
+          <div class="meter">
+            <span id="chaosBar"></span>
+          </div>
+          <div class="noise-row">
+            <span>NOISE</span>
+            <strong><span id="noiseValue">0</span>%</strong>
+          </div>
+          <div class="meter noise-meter">
+            <span id="noiseBar"></span>
+          </div>
+        </section>
+
+        <section class="connectors-card" aria-label="Simulated connectors">
+          <div class="connector-status" id="connectorStatus">
+            <span class="status-dot"></span>
+            <span>systems nominal</span>
+          </div>
+          <ul id="connectorList"></ul>
+        </section>
+      </aside>
+
+      <section class="situation-dock pixel-panel" aria-label="GPT-5.5 situation cards">
+        <div class="dock-heading">
+          <span id="dockCount">3</span>
+          <span id="dockLabel">situations</span>
+        </div>
+        <div class="cards" id="situationCards"></div>
+      </section>
+
+      <section class="manager-line pixel-panel" id="managerLine">
+        <span class="manager-avatar" aria-hidden="true">..</span>
+        <div>
+          <strong id="objectiveTitle">Start Monday</strong>
+          <p id="managerCopy">The office is quiet. Start Monday when the room is ready.</p>
+        </div>
+      </section>
+
+      <button class="start-button pixel-button" id="startButton" type="button">
+        <span class="play-mark" aria-hidden="true"></span>
+        <span id="startButtonText">Start Monday</span>
+      </button>
+
+      <div class="action-toast pixel-panel" id="actionToast" aria-hidden="true">
+        <span class="keycap">E</span>
+        <span id="actionCopy">Resolve</span>
+      </div>
+
+      <div class="mobile-pad" aria-label="Touch controls">
+        <button class="pad-button" data-pad="up" type="button" aria-label="Move up">^</button>
+        <button class="pad-button" data-pad="left" type="button" aria-label="Move left">&lt;</button>
+        <button class="pad-button action" data-pad="action" type="button" aria-label="Resolve nearby situation">E</button>
+        <button class="pad-button" data-pad="right" type="button" aria-label="Move right">&gt;</button>
+        <button class="pad-button" data-pad="down" type="button" aria-label="Move down">v</button>
+      </div>
+    </main>
+
+    <div class="modal-backdrop" id="managerModal" hidden>
+      <section class="manager-modal pixel-panel" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal-topline">
+          <span class="modal-chip">OFFICE MANAGER</span>
+          <button class="icon-close" id="closeModal" type="button" aria-label="Close">x</button>
+        </div>
+        <h2 id="modalTitle">Situation</h2>
+        <p class="modal-why" id="modalWhy"></p>
+        <div class="recommendation">
+          <span class="rec-label">NEXT ACTION</span>
+          <p id="modalAction"></p>
+        </div>
+        <div class="mini-actions" id="miniActions" aria-label="Situation action steps"></div>
+        <div class="draft-box" id="modalDraft"></div>
+        <button class="approve-button pixel-button" id="approveButton" type="button">Start Action</button>
+      </section>
+    </div>
+
+    <div class="room-flash" id="roomFlash" aria-hidden="true"></div>
+    <section class="win-banner pixel-panel" id="winBanner" hidden>
+      <span>OFFICE CALM</span>
+      <strong>Monday is under control.</strong>
+    </section>
+
+    <div class="boot pixel-panel" id="boot">
+      <strong>Loading office...</strong>
+      <span>Preparing simulated connectors.</span>
+    </div>
+
+    <noscript>This browser game needs JavaScript enabled.</noscript>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
