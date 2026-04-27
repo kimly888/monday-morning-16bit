@@ -29,7 +29,8 @@ const refs = {
   modalDraft: document.querySelector("#modalDraft"),
   approveButton: document.querySelector("#approveButton"),
   roomFlash: document.querySelector("#roomFlash"),
-  winBanner: document.querySelector("#winBanner")
+  winBanner: document.querySelector("#winBanner"),
+  viewHintCopy: document.querySelector("#viewHintCopy")
 };
 
 const fallbackScenario = {
@@ -125,7 +126,11 @@ const state = {
   touch: new Set(),
   lastConnectorState: "calm",
   shake: 0,
-  copyLockedUntil: 0
+  copyLockedUntil: 0,
+  cameraMode: "iso",
+  yaw: Math.PI,
+  pitch: -0.05,
+  pointerLocked: false
 };
 
 const scene = new THREE.Scene();
@@ -147,6 +152,11 @@ const camera = new THREE.OrthographicCamera(-8, 8, 5, -5, 0.1, 100);
 camera.position.set(8.7, 7.3, 8.8);
 camera.lookAt(0, 0.8, 0);
 
+const fpsCamera = new THREE.PerspectiveCamera(72, 1, 0.05, 80);
+let activeCamera = camera;
+
+const obstacles = [];
+
 const clock = new THREE.Clock();
 const world = new THREE.Group();
 const dynamicRoot = new THREE.Group();
@@ -163,7 +173,6 @@ const warmColor = new THREE.Color("#ffe0a3");
 const coolColor = new THREE.Color("#8fb1ff");
 const calmFog = new THREE.Color("#171118");
 const chaosFog = new THREE.Color("#23192f");
-const tempVector = new THREE.Vector3();
 const orbitVector = new THREE.Vector3();
 
 const materials = createMaterials();
@@ -227,6 +236,7 @@ scene.add(world);
 world.add(dynamicRoot);
 buildLighting();
 buildOffice();
+registerObstacles();
 buildPlayer();
 buildChaosObjects();
 buildCelebrationObjects();
@@ -250,6 +260,27 @@ async function loadScenario() {
   }
 }
 
+function setCameraMode(mode) {
+  if (state.cameraMode === mode) return;
+  state.cameraMode = mode;
+  if (mode === "fps") {
+    state.yaw = playerRoot.rotation.y;
+    state.pitch = -0.05;
+    activeCamera = fpsCamera;
+    playerRoot.visible = false;
+  } else {
+    activeCamera = camera;
+    playerRoot.visible = true;
+    if (document.pointerLockElement === refs.canvas) {
+      document.exitPointerLock();
+    }
+  }
+  document.body.dataset.view = mode;
+  if (refs.viewHintCopy) {
+    refs.viewHintCopy.textContent = mode === "fps" ? "Isometric" : "First-person";
+  }
+}
+
 function bindEvents() {
   window.addEventListener("resize", resize);
 
@@ -262,6 +293,10 @@ function bindEvents() {
     if (code === "KeyE" && !event.repeat) {
       event.preventDefault();
       handleAction();
+    }
+    if (code === "KeyV" && !event.repeat) {
+      event.preventDefault();
+      setCameraMode(state.cameraMode === "fps" ? "iso" : "fps");
     }
     if (code === "Escape") {
       closeManagerModal();
@@ -311,6 +346,23 @@ function bindEvents() {
     button.addEventListener("pointercancel", remove);
     button.addEventListener("pointerleave", remove);
   });
+
+  refs.canvas.addEventListener("click", () => {
+    if (state.cameraMode === "fps" && document.pointerLockElement !== refs.canvas) {
+      refs.canvas.requestPointerLock?.();
+    }
+  });
+
+  document.addEventListener("pointerlockchange", () => {
+    state.pointerLocked = document.pointerLockElement === refs.canvas;
+  });
+
+  document.addEventListener("mousemove", (event) => {
+    if (document.pointerLockElement !== refs.canvas) return;
+    const sensitivity = 0.0025;
+    state.yaw -= event.movementX * sensitivity;
+    state.pitch = THREE.MathUtils.clamp(state.pitch - event.movementY * sensitivity, -1.2, 1.2);
+  });
 }
 
 function resize() {
@@ -328,6 +380,9 @@ function resize() {
   camera.top = frustum / 2;
   camera.bottom = -frustum / 2;
   camera.updateProjectionMatrix();
+
+  fpsCamera.aspect = aspect;
+  fpsCamera.updateProjectionMatrix();
 }
 
 function tick() {
@@ -346,7 +401,7 @@ function tick() {
   updateHUD();
   audio.update(state.currentChaos / 100);
 
-  renderer.render(scene, camera);
+  renderer.render(scene, activeCamera);
   requestAnimationFrame(tick);
 }
 
@@ -369,6 +424,33 @@ function buildLighting() {
   rimLight = new THREE.PointLight("#75e8ff", 0.8, 12);
   rimLight.position.set(4, 3, 1.4);
   scene.add(rimLight);
+}
+
+function registerObstacles() {
+  const pad = 0.18;
+  const add = (cx, cz, sx, sz) => {
+    obstacles.push({
+      minX: cx - sx / 2 - pad,
+      maxX: cx + sx / 2 + pad,
+      minZ: cz - sz / 2 - pad,
+      maxZ: cz + sz / 2 + pad
+    });
+  };
+  add(3.25, 1.225, 3.85, 1.55);   // desk + front panel
+  add(7.49, -2.08, 1.36, 0.72);   // filing cabinet stacks
+  add(-5.15, 1.16, 2.45, 0.86);   // sofa + arms
+  add(-3.55, 2.45, 1.35, 0.92);   // coffee table
+  add(-6.0, 3.74, 3.9, 1.05);     // sorting cart
+  add(-6.95, -0.18, 0.52, 0.52);  // floor plant pot
+}
+
+function collidesAt(x, z, radius) {
+  for (const o of obstacles) {
+    if (x + radius > o.minX && x - radius < o.maxX && z + radius > o.minZ && z - radius < o.maxZ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function buildOffice() {
@@ -586,6 +668,7 @@ function buildStationMarkers() {
 function buildPlayer() {
   playerRoot = new THREE.Group();
   playerRoot.position.set(-0.5, 0, 3.45);
+  playerRoot.rotation.y = Math.PI;
   world.add(playerRoot);
 
   cube("player-shadow", [0.86, 0.04, 0.58], [0, 0.02, 0], materials.playerShadow, playerRoot, false);
@@ -783,6 +866,9 @@ function openSituation(id) {
   refs.modalWhy.textContent = situation.why;
   renderMiniActions(situation);
   refs.managerModal.hidden = false;
+  if (document.pointerLockElement === refs.canvas) {
+    document.exitPointerLock();
+  }
   refs.approveButton.focus();
 }
 
@@ -950,26 +1036,70 @@ function updatePressure(dt, elapsed) {
 }
 
 function updatePlayer(dt, elapsed) {
-  const dir = tempVector.set(0, 0, 0);
-  if (state.input.has("KeyW") || state.input.has("ArrowUp") || state.touch.has("up")) dir.z -= 1;
-  if (state.input.has("KeyS") || state.input.has("ArrowDown") || state.touch.has("down")) dir.z += 1;
-  if (state.input.has("KeyA") || state.input.has("ArrowLeft") || state.touch.has("left")) dir.x -= 1;
-  if (state.input.has("KeyD") || state.input.has("ArrowRight") || state.touch.has("right")) dir.x += 1;
-
   state.shake = Math.max(0, state.shake - dt * 1.5);
 
+  let inputX = 0;
+  let inputZ = 0;
+  if (state.input.has("KeyW") || state.input.has("ArrowUp") || state.touch.has("up")) inputZ -= 1;
+  if (state.input.has("KeyS") || state.input.has("ArrowDown") || state.touch.has("down")) inputZ += 1;
+  if (state.input.has("KeyA") || state.input.has("ArrowLeft") || state.touch.has("left")) inputX -= 1;
+  if (state.input.has("KeyD") || state.input.has("ArrowRight") || state.touch.has("right")) inputX += 1;
+
   const modalOpen = refs.managerModal.hidden === false;
-  if (!modalOpen && dir.lengthSq() > 0) {
-    dir.normalize();
+  const moving = !modalOpen && (inputX !== 0 || inputZ !== 0);
+
+  if (moving) {
+    let moveX;
+    let moveZ;
+    if (state.cameraMode === "fps") {
+      // Camera-relative movement: forward = (sin(yaw), cos(yaw)) in xz, "right" rotated -90°.
+      const fwdX = Math.sin(state.yaw);
+      const fwdZ = Math.cos(state.yaw);
+      const rightX = -Math.cos(state.yaw);
+      const rightZ = Math.sin(state.yaw);
+      const dx = -inputZ * fwdX + inputX * rightX;
+      const dz = -inputZ * fwdZ + inputX * rightZ;
+      const len = Math.hypot(dx, dz) || 1;
+      moveX = dx / len;
+      moveZ = dz / len;
+    } else {
+      const len = Math.hypot(inputX, inputZ) || 1;
+      moveX = inputX / len;
+      moveZ = inputZ / len;
+    }
+
     const speed = state.currentChaos > 70 ? 2.35 : 2.65;
-    playerRoot.position.x = THREE.MathUtils.clamp(playerRoot.position.x + dir.x * speed * dt, -7.75, 7.65);
-    playerRoot.position.z = THREE.MathUtils.clamp(playerRoot.position.z + dir.z * speed * dt, -4.7, 4.75);
-    playerRoot.rotation.y = Math.atan2(dir.x, dir.z);
+    const radius = 0.3;
+    const proposedX = THREE.MathUtils.clamp(playerRoot.position.x + moveX * speed * dt, -7.75, 7.65);
+    if (!collidesAt(proposedX, playerRoot.position.z, radius)) {
+      playerRoot.position.x = proposedX;
+    }
+    const proposedZ = THREE.MathUtils.clamp(playerRoot.position.z + moveZ * speed * dt, -4.7, 4.75);
+    if (!collidesAt(playerRoot.position.x, proposedZ, radius)) {
+      playerRoot.position.z = proposedZ;
+    }
+
+    if (state.cameraMode === "fps") {
+      playerRoot.rotation.y = state.yaw;
+    } else {
+      playerRoot.rotation.y = Math.atan2(moveX, moveZ);
+    }
     playerRoot.position.y = Math.sin(elapsed * 13) * 0.035;
   } else {
     playerRoot.position.y = THREE.MathUtils.damp(playerRoot.position.y, 0, 10, dt);
+    if (state.cameraMode === "fps") {
+      playerRoot.rotation.y = state.yaw;
+    }
   }
 
+  if (state.cameraMode === "fps") {
+    updateFpsCamera();
+  } else {
+    updateIsoCamera(dt, elapsed);
+  }
+}
+
+function updateIsoCamera(dt, elapsed) {
   const target = new THREE.Vector3(playerRoot.position.x * 0.1, 0.85, playerRoot.position.z * 0.07);
   const highChaosZoom = THREE.MathUtils.lerp(1.02, 0.92, smoothstep(0.52, 0.94, state.currentChaos / 100));
   const targetZoom = state.mode === "complete" ? 1.08 : highChaosZoom;
@@ -984,6 +1114,18 @@ function updatePlayer(dt, elapsed) {
   camera.position.y = THREE.MathUtils.damp(camera.position.y, 7.3, 2.4, dt);
   camera.position.z = THREE.MathUtils.damp(camera.position.z, target.z + 8.8, 2.4, dt) + shakeZ;
   camera.lookAt(target);
+}
+
+function updateFpsCamera() {
+  const eyeX = playerRoot.position.x;
+  const eyeY = 1.55;
+  const eyeZ = playerRoot.position.z;
+  fpsCamera.position.set(eyeX, eyeY, eyeZ);
+  const cp = Math.cos(state.pitch);
+  const lookX = eyeX + Math.sin(state.yaw) * cp;
+  const lookY = eyeY + Math.sin(state.pitch);
+  const lookZ = eyeZ + Math.cos(state.yaw) * cp;
+  fpsCamera.lookAt(lookX, lookY, lookZ);
 }
 
 function updateChaosObjects(elapsed) {
