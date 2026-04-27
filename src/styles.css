@@ -548,6 +548,22 @@ body[data-mode="complete"] .manager-line {
   transform: translateX(-50%) translateY(0);
 }
 
+.view-hint {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  pointer-events: none;
+  opacity: 0.78;
+  z-index: 5;
+}
+
 .keycap {
   display: grid;
   place-items: center;
