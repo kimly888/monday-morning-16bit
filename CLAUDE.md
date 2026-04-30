@@ -4,46 +4,53 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Commands
 
-This project has **no build step, no test suite, and no linter**. It is a static page served directly to the browser.
+This project has **no test suite and no linter**. Vite is the dev server (HMR) and bundler.
 
 ```bash
-npm run dev      # python3 -m http.server 5173 — open http://localhost:5173
-npm run serve    # alias for dev
+npm install      # one-time, installs Vite (the only dep)
+npm run dev      # vite dev server on http://localhost:5173 with HMR
+npm run build    # vite build → dist/
+npm run preview  # serve the built dist/ on :5173
 ```
 
-There is no `npm install` to run — `package.json` declares no dependencies. Three.js is vendored at `vendor/three.module.js` (~1.2 MB) so the demo runs offline during a presentation.
+Three.js is vendored at `vendor/three.module.js` (~1.2 MB) and imported via `../vendor/three.module.js` from `src/engine.js`.
 
 ## Architecture
 
-This is a hackathon demo ("Monday Morning 16-bit") — a browser-playable Three.js scene that visualizes a noisy "digital workload" as a chaotic 16-bit office. The player walks to three stations (mailroom, calendar wall, filing cabinet), presses **E** to resolve a situation, and watches the room calm down.
+A browser-playable Three.js scene that visualizes a noisy "digital workload" as a chaotic 16-bit office. The player walks to three stations (mailroom, calendar wall, filing cabinet), presses **E** to resolve a situation, and watches the room calm down.
 
-Everything ships as three files plus data:
+The codebase is split into ten ES modules under `src/`:
 
-- `index.html` — declares every HUD element by ID. `src/main.js` reaches into the DOM via the `refs` object at the top of the file; if you add a HUD element, register it there.
-- `src/main.js` — single 1569-line ES module containing **all** game logic: scene setup, mesh construction, input handling, game loop, HUD rendering, scenario state machine, and an inline WebAudio synth (`audio` object at the bottom). It uses **top-level await** to load Three.js and the scenario JSON before initializing, so module-level ordering matters.
+- `main.js` — thin orchestrator: imports + bootstrap (build world, bind input, start loop).
+- `engine.js` — top-level `await` for Three.js; owns the shared `view` singleton (scene, renderer, cameras, world group, materials, icon textures, mutable refs to player + lights).
+- `state.js` — `refs` (DOM lookups), runtime `state` object, top-level `await loadScenario()` exporting the scenario.
+- `config.js` — THREE-dependent static data: `stations`, `actionPlans`, `connectorRows`.
+- `assets.js` — material/texture/sprite/cube factories + `smoothstep`/`randomRange` helpers.
+- `world.js` — geometry builders (`buildOffice`, `buildCalendarWall`, `buildChaosObjects`, etc.) plus obstacle registration.
+- `scenario.js` — game state machine: `startMonday`, `openSituation`, `advanceSituationAction`, `resolveSituation`, etc.
+- `loop.js` — `tick()` + every per-frame `update*` plus `setCameraMode`.
+- `hud.js` — `bindEvents`, `resize`, `updateHUD`, `renderConnectors`, `renderSituations`, `pulseRoom`.
+- `audio.js` — WebAudio synth.
+- `index.html` — declares every HUD element by ID. `state.js` reaches into the DOM via the `refs` object; if you add a HUD element, register it there.
 - `src/styles.css` — pixel-art HUD styling, scanline overlay, mobile pad layout.
-- `data/monday.json` — scenario content (chaos/calm metrics, manager narration, the three situations). Loaded via `fetch("./data/monday.json")` from the page root.
+- `data/monday.json` — scenario content (chaos/calm metrics, manager narration, the three situations). Fetched at startup; required (no fallback).
 
-### Three.js loading
+### Module dependency notes
 
-`main.js` does `await import("../vendor/three.module.js")` (path is relative to `src/main.js`, not to the page). If you move `main.js` or the vendor file, update `THREE_URL` accordingly. There is **no CDN fallback** — the vendor copy is the only source.
-
-### Scenario data has a duplicate fallback
-
-`data/monday.json` is mirrored by an inline `fallbackScenario` constant in `main.js` (used when the fetch fails, e.g. opening `index.html` directly via `file://`). When you change one, change the other or the two will drift.
+`engine.js` does the top-level `await import("../vendor/three.module.js")` and exports a shared mutable `view` object. Other modules read `view.scene`, `view.materials`, `view.player`, etc. There are intentional cyclic imports between `engine ↔ assets`, `scenario ↔ hud`, and `loop ↔ hud` — all safe because nothing reads cross-module bindings at top level (only inside function bodies).
 
 ### Adding or modifying a situation
 
 A situation is wired in **four** places — missing one will break interaction silently:
 
-1. `data/monday.json` `situations[]` and the matching `fallbackScenario` in `main.js`.
-2. The `stations` map in `main.js` — the situation's `station` field must match a key here (`mailroom`, `calendar`, `filing`). Each station owns a world-space position and a "clean target" that decoration migrates to on resolve.
-3. The `actionPlans` map in `main.js` — keyed by situation `id`, defines the multi-step modal flow (objective, cue copy, button label, steps).
-4. `buildChaosObjects()` / `addChaosItem()` in `main.js` — visual debris associated with that station that animates out on resolve.
+1. `data/monday.json` `situations[]`.
+2. The `stations` map in `src/config.js` — the situation's `station` field must match a key here (`mailroom`, `calendar`, `filing`). Each station owns a world-space position and a "clean target" that decoration migrates to on resolve.
+3. The `actionPlans` map in `src/config.js` — keyed by situation `id`, defines the multi-step modal flow (objective, cue copy, button label, steps).
+4. `buildChaosObjects()` / `addChaosItem()` in `src/world.js` — visual debris associated with that station that animates out on resolve.
 
 ### Game-loop shape
 
-`tick()` (around line 333) is the per-frame entry point. It runs in a fixed pipeline:
+`tick()` in `src/loop.js` is the per-frame entry point. It runs in a fixed pipeline:
 
 ```
 updatePressure → damp currentChaos → updatePlayer → updateChaosObjects
@@ -51,7 +58,7 @@ updatePressure → damp currentChaos → updatePlayer → updateChaosObjects
 → updateObjective → updateHUD → audio.update → renderer.render
 ```
 
-Mutable game state lives on the single `state` object (~line 111). Smooth transitions use `THREE.MathUtils.damp` against `target*` fields rather than tweens.
+Mutable game state lives on the single `state` object in `src/state.js`. Smooth transitions use `THREE.MathUtils.damp` against `target*` fields rather than tweens.
 
 ### Mode state machine
 
