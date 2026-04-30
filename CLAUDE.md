@@ -33,7 +33,7 @@ The codebase is split into ten ES modules under `src/`:
 - `audio.js` — WebAudio synth.
 - `index.html` — declares every HUD element by ID. `state.js` reaches into the DOM via the `refs` object; if you add a HUD element, register it there.
 - `src/styles.css` — pixel-art HUD styling, scanline overlay, mobile pad layout.
-- `data/monday.json` — scenario content (chaos/calm metrics, manager narration, the three situations). Fetched at startup; required (no fallback).
+- `public/data/monday.json` — scenario content (chaos/calm metrics, manager narration, the three situations). Fetched at startup from `./data/monday.json`; required (no fallback). Lives under `public/` so Vite copies it into `dist/` for the built artifact.
 
 ### Module dependency notes
 
@@ -43,7 +43,7 @@ The codebase is split into ten ES modules under `src/`:
 
 A situation is wired in **two** places:
 
-1. `data/monday.json` — append to `situations[]` (with the multi-step modal flow inline as `actionPlan`). If the situation lives at a new station, also add an entry to the top-level `stations[]` array (key, label, position, cleanTarget, color).
+1. `public/data/monday.json` — append to `situations[]` (with the multi-step modal flow inline as `actionPlan`). If the situation lives at a new station, also add an entry to the top-level `stations[]` array (key, label, position, cleanTarget, color).
 2. `buildChaosObjects()` / `addChaosItem()` in `src/world.js` — visual debris associated with that station that animates out on resolve. This stays imperative because the per-station counts and spatial layout are tightly coupled to the scene geometry.
 
 ### Game-loop shape
