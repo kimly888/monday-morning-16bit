@@ -24,7 +24,7 @@ The codebase is split into ten ES modules under `src/`:
 - `main.js` — thin orchestrator: imports + bootstrap (build world, bind input, start loop).
 - `engine.js` — top-level `await` for Three.js; owns the shared `view` singleton (scene, renderer, cameras, world group, materials, icon textures, mutable refs to player + lights).
 - `state.js` — `refs` (DOM lookups), runtime `state` object, top-level `await loadScenario()` exporting the scenario.
-- `config.js` — THREE-dependent static data: `stations`, `actionPlans`, `connectorRows`.
+- `config.js` — `connectorRows` and a derived `stations` map built from `scenario.stations` (converts position arrays to `THREE.Vector3`).
 - `assets.js` — material/texture/sprite/cube factories + `smoothstep`/`randomRange` helpers.
 - `world.js` — geometry builders (`buildOffice`, `buildCalendarWall`, `buildChaosObjects`, etc.) plus obstacle registration.
 - `scenario.js` — game state machine: `startMonday`, `openSituation`, `advanceSituationAction`, `resolveSituation`, etc.
@@ -41,12 +41,10 @@ The codebase is split into ten ES modules under `src/`:
 
 ### Adding or modifying a situation
 
-A situation is wired in **four** places — missing one will break interaction silently:
+A situation is wired in **two** places:
 
-1. `data/monday.json` `situations[]`.
-2. The `stations` map in `src/config.js` — the situation's `station` field must match a key here (`mailroom`, `calendar`, `filing`). Each station owns a world-space position and a "clean target" that decoration migrates to on resolve.
-3. The `actionPlans` map in `src/config.js` — keyed by situation `id`, defines the multi-step modal flow (objective, cue copy, button label, steps).
-4. `buildChaosObjects()` / `addChaosItem()` in `src/world.js` — visual debris associated with that station that animates out on resolve.
+1. `data/monday.json` — append to `situations[]` (with the multi-step modal flow inline as `actionPlan`). If the situation lives at a new station, also add an entry to the top-level `stations[]` array (key, label, position, cleanTarget, color).
+2. `buildChaosObjects()` / `addChaosItem()` in `src/world.js` — visual debris associated with that station that animates out on resolve. This stays imperative because the per-station counts and spatial layout are tightly coupled to the scene geometry.
 
 ### Game-loop shape
 

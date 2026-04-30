@@ -1,6 +1,6 @@
 import { THREE, view } from "./engine.js";
 import { state, refs, scenario } from "./state.js";
-import { stations, actionPlans } from "./config.js";
+import { stations } from "./config.js";
 import { smoothstep, randomRange } from "./assets.js";
 import { collidesAt } from "./world.js";
 import { findSituation, getNextUnresolvedSituation, getUnresolvedByStation } from "./scenario.js";
@@ -357,7 +357,7 @@ function updateStationPrompt() {
 
   if (nearest && nearestDistance < 1.65) {
     state.nearSituationId = nearest.id;
-    const plan = actionPlans[nearest.id];
+    const plan = nearest.actionPlan;
     refs.actionCopy.textContent = `${plan?.button ?? "Resolve"}: ${nearest.title}`;
     refs.actionToast.classList.add("show");
     refs.actionToast.setAttribute("aria-hidden", "false");
@@ -386,7 +386,7 @@ function updateObjective(elapsed) {
   if (!situation) {
     return;
   }
-  const plan = actionPlans[situation.id];
+  const plan = situation.actionPlan;
   refs.objectiveTitle.textContent = plan?.objective ?? situation.title;
   if (elapsed > state.copyLockedUntil) {
     refs.managerCopy.textContent = state.nearSituationId
