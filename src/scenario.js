@@ -1,6 +1,6 @@
 import { THREE, view } from "./engine.js";
 import { state, refs, scenario } from "./state.js";
-import { stations, actionPlans } from "./config.js";
+import { stations } from "./config.js";
 import { randomRange } from "./assets.js";
 import { audio } from "./audio.js";
 import { renderConnectors, renderSituations, pulseRoom } from "./hud.js";
@@ -51,7 +51,7 @@ export function openSituation(id) {
   if (!situation || state.resolved.has(situation.id)) {
     return;
   }
-  const plan = actionPlans[situation.id];
+  const plan = situation.actionPlan;
   state.activeSituationId = id;
   state.miniStep = 0;
   state.copyLockedUntil = view.clock.getElapsedTime() + 2.4;
@@ -78,7 +78,7 @@ export function advanceSituationAction() {
     return;
   }
   const situation = findSituation(state.activeSituationId);
-  const plan = situation ? actionPlans[situation.id] : null;
+  const plan = situation?.actionPlan;
   if (!situation || !plan) {
     return;
   }
@@ -97,7 +97,7 @@ export function advanceSituationAction() {
 }
 
 export function renderMiniActions(situation) {
-  const plan = actionPlans[situation.id];
+  const plan = situation.actionPlan;
   refs.miniActions.innerHTML = "";
   if (!plan) {
     refs.modalAction.textContent = situation.action;
