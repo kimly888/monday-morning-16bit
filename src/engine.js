@@ -1,18 +1,8 @@
+import * as THREE_LIB from "../vendor/three.module.js";
 import { refs } from "./state.js";
 import { createMaterials, createIconTextures } from "./assets.js";
 
-const THREE_URL = "../vendor/three.module.js";
-
-let _THREE;
-try {
-  _THREE = await import(THREE_URL);
-} catch (error) {
-  refs.boot.innerHTML =
-    "<strong>Three.js could not load.</strong><span>Check the browser connection or vendor Three.js locally.</span>";
-  throw error;
-}
-
-export const THREE = _THREE;
+export const THREE = THREE_LIB;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color("#171118");
