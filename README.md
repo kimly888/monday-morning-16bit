@@ -10,4 +10,4 @@ npm run dev
 
 Open `http://localhost:5173`.
 
-The app is static and uses simulated connector data from `data/monday.json`. Three.js is vendored in `vendor/three.module.js` so the demo can run without a CDN during presentation.
+The app is static and uses simulated connector data from `public/data/monday.json` (served at `./data/monday.json`). Three.js is vendored in `vendor/three.module.js`.
