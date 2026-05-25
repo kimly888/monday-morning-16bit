@@ -49,8 +49,9 @@
 
       <section class="situation-dock pixel-panel" aria-label="GPT-5.5 situation cards">
         <div class="dock-heading">
-          <span id="dockCount">3</span>
+          <span id="dockCount">0</span>
           <span id="dockLabel">situations</span>
+          <span class="dock-score">resolved <strong id="runScore">0</strong></span>
         </div>
         <div class="cards" id="situationCards"></div>
       </section>
@@ -109,6 +110,11 @@
     <section class="win-banner pixel-panel" id="winBanner" hidden>
       <span>OFFICE CALM</span>
       <strong>Monday is under control.</strong>
+    </section>
+    <section class="game-over-banner pixel-panel" id="gameOverBanner" hidden>
+      <span>SHIFT ENDED</span>
+      <strong>The room broke.</strong>
+      <em id="gameOverStats">Resolved: 0 · Survived: 0:00</em>
     </section>
 
     <div class="boot pixel-panel" id="boot">

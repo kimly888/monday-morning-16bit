@@ -19,17 +19,18 @@ Three.js is vendored at `vendor/three.module.js` (~1.2 MB) and imported via `../
 
 A browser-playable Three.js scene that visualizes a noisy "digital workload" as a chaotic 16-bit office. The player walks to three stations (mailroom, calendar wall, filing cabinet), presses **E** to resolve a situation, and watches the room calm down.
 
-The codebase is split into ten ES modules under `src/`:
+The codebase is split into eleven ES modules under `src/`:
 
 - `main.js` — thin orchestrator: imports + bootstrap (build world, bind input, start loop).
 - `engine.js` — top-level `await` for Three.js; owns the shared `view` singleton (scene, renderer, cameras, world group, materials, icon textures, mutable refs to player + lights).
-- `state.js` — `refs` (DOM lookups), runtime `state` object, top-level `await loadScenario()` exporting the scenario.
+- `state.js` — `refs` (DOM lookups), runtime `state` object, top-level `await loadScenario()` exporting the scenario. `state.situations[]` is a mutable per-run array of live situations (not the scenario templates).
 - `config.js` — `connectorRows` and a derived `stations` map built from `scenario.stations` (converts position arrays to `THREE.Vector3`).
 - `assets.js` — material/texture/sprite/cube factories + `smoothstep`/`randomRange` helpers.
-- `world.js` — geometry builders (`buildOffice`, `buildCalendarWall`, `buildChaosObjects`, etc.) plus obstacle registration.
-- `scenario.js` — game state machine: `startMonday`, `openSituation`, `advanceSituationAction`, `resolveSituation`, etc.
+- `world.js` — geometry builders (`buildOffice`, `buildCalendarWall`, etc.), obstacle registration, and per-situation chaos visuals: `addChaosBurst(stationKey, count) → ids`, `removeChaosItems(ids)`, `pulseChaosItems(ids)`, `gcChaosItems()`. `buildChaosObjects()` is now a no-op kept only for backward-compatible bootstrap.
+- `scheduler.js` — endless-shift scheduler. Owns `TUNABLES`, `tickScheduler()` (called each frame), `acceleratingInterval(t)`, `spawnSituation(now)`. Decouples *when* spawns happen (trigger) from *what* spawns (template pool source) so issue #4 (real Slack/Gmail) can swap the source without touching the loop.
+- `scenario.js` — game state machine: `startMonday`, `openSituation`, `advanceSituationAction`, `resolveSituation`, `updateConnectorState`. Reads from `state.situations[]`.
 - `loop.js` — `tick()` + every per-frame `update*` plus `setCameraMode`.
-- `hud.js` — `bindEvents`, `resize`, `updateHUD`, `renderConnectors`, `renderSituations`, `pulseRoom`.
+- `hud.js` — `bindEvents`, `resize`, `updateHUD`, `renderConnectors`, `renderSituations` (with timer bars + OVERDUE state), `renderRunScore`, `pulseRoom`.
 - `audio.js` — WebAudio synth.
 - `index.html` — declares every HUD element by ID. `state.js` reaches into the DOM via the `refs` object; if you add a HUD element, register it there.
 - `src/styles.css` — pixel-art HUD styling, scanline overlay, mobile pad layout.
@@ -39,32 +40,33 @@ The codebase is split into ten ES modules under `src/`:
 
 `engine.js` does the top-level `await import("../vendor/three.module.js")` and exports a shared mutable `view` object. Other modules read `view.scene`, `view.materials`, `view.player`, etc. There are intentional cyclic imports between `engine ↔ assets`, `scenario ↔ hud`, and `loop ↔ hud` — all safe because nothing reads cross-module bindings at top level (only inside function bodies).
 
-### Adding or modifying a situation
+### Adding or modifying a situation template
 
-A situation is wired in **two** places:
+Situations are templates that the scheduler spawns dynamically. A template is wired in **two** places:
 
-1. `public/data/monday.json` — append to `situations[]` (with the multi-step modal flow inline as `actionPlan`). If the situation lives at a new station, also add an entry to the top-level `stations[]` array (key, label, position, cleanTarget, color).
-2. `buildChaosObjects()` / `addChaosItem()` in `src/world.js` — visual debris associated with that station that animates out on resolve. This stays imperative because the per-station counts and spatial layout are tightly coupled to the scene geometry.
+1. `public/data/monday.json` — append to `situations[]`. Each template needs `key`, `station`, `icon`, `severity`, `burstCount` (chaos items per spawn), `timerMs` (expiry deadline), `weight` (spawn probability), `variants[]` (title/metric/why/action/draft variations re-rolled per spawn), and inline `actionPlan` (multi-step modal flow). New stations also need a `stations[]` entry (key, label, position, cleanTarget, color).
+2. `STATION_BURST_PROFILE` in `src/world.js` — declares where chaos items spawn and where they fly to for the station, plus which `kinds` (`mail`, `ping`, `door`, `doc`, `task`) make up the burst.
 
 ### Game-loop shape
 
 `tick()` in `src/loop.js` is the per-frame entry point. It runs in a fixed pipeline:
 
 ```
-updatePressure → damp currentChaos → updatePlayer → updateChaosObjects
-→ updateCelebration → updateEnvironment → updateStationPrompt
-→ updateObjective → updateHUD → audio.update → renderer.render
+updatePressure → tickScheduler → damp currentChaos → updatePlayer
+→ updateChaosObjects → updateCelebration → updateEnvironment
+→ updateStationPrompt → updateObjective → updateHUD
+→ audio.update → renderer.render
 ```
 
-Mutable game state lives on the single `state` object in `src/state.js`. Smooth transitions use `THREE.MathUtils.damp` against `target*` fields rather than tweens.
+`tickScheduler()` runs the spawn/expire/GC pass each frame (see `src/scheduler.js`). Mutable game state lives on the single `state` object in `src/state.js`. Smooth transitions use `THREE.MathUtils.damp` against `target*` fields rather than tweens.
 
 ### Mode state machine
 
-`state.mode` advances `calm → chaos → complete`:
+`state.mode` advances `calm → chaos → gameover`:
 
 - **calm**: scene loaded, "Start Monday" not yet pressed. `state.started = false`.
-- **chaos**: `startMonday()` flips `state.started`, raises `targetChaos`, spawns chaos visuals, the three situations become resolvable.
-- **complete**: all three `state.resolved` entries set; win banner shown. The Start button becomes a reload trigger.
+- **chaos**: `startMonday()` flips `state.started`, sets `runStartedAt`, fires the initial spawn, and lets `tickScheduler` push more situations on an accelerating interval (20s → 6s, half-life 60s). Expired situations stay nagging (chaos already spiked). The unresolved queue is capped at `TUNABLES.MAX_ACTIVE` (6).
+- **gameover**: chaos hits `TUNABLES.CHAOS_OVERFLOW` (100); `state.runOver = true`; game-over banner shown with score + survived time; Start button becomes "Restart Shift" → reload.
 
 ### Input
 

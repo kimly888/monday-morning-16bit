@@ -10,7 +10,7 @@
     }
   },
   "chaos": {
-    "chaos": 94,
+    "chaos": 48,
     "connectors": {
       "email": 47,
       "calendar": 11,
@@ -21,8 +21,10 @@
   },
   "managerNarration": {
     "calm": "The office is quiet. Start Monday when the room is ready.",
-    "chaos": "This is not 47 emails. This is 3 situations: a client waiting on a decision, a calendar collision before lunch, and a document blocking the 2 PM meeting.",
-    "complete": "The day has shape again. The urgent queue is clear, the calendar is breathable, and the office can open the windows."
+    "chaos": "Shift starts now. Triage the room — situations keep coming.",
+    "overdue": "That one's overdue. Catch up.",
+    "critical": "Room's about to break.",
+    "gameover": "The day got away from us. Shift over."
   },
   "stations": [
     {
@@ -49,57 +51,120 @@
   ],
   "situations": [
     {
-      "id": "client-reply",
+      "key": "mailroom",
       "station": "mailroom",
       "icon": "mail",
-      "title": "Client Reply At Risk",
       "severity": "Urgent",
-      "metric": "32 unread emails need triage.",
-      "why": "A client has asked twice for the pricing decision that is buried under the overnight inbox.",
-      "action": "Group the related emails, draft a short decision reply, and archive the noisy confirmations.",
-      "draft": "Draft: Thanks for the push. We are approving Option B with the revised launch date. I will send the final deck after the 2 PM review.",
+      "burstCount": 6,
+      "timerMs": 32000,
+      "weight": 1.0,
+      "variants": [
+        {
+          "title": "Client Reply At Risk",
+          "metric": "32 unread emails need triage.",
+          "why": "A client asked twice for the pricing decision buried under the overnight inbox.",
+          "action": "Group the related emails, draft a short decision reply, archive the noise.",
+          "draft": "Draft: Thanks for the push. We are approving Option B with the revised launch date."
+        },
+        {
+          "title": "Inbox Unread: 47",
+          "metric": "Backlog growing faster than triage.",
+          "why": "Manager flagged the inbox before standup.",
+          "action": "Sort action vs. FYI, archive duplicates, reply to top three.",
+          "draft": "Draft: Catching up — replies below in priority order."
+        },
+        {
+          "title": "Slack DMs Piling Up",
+          "metric": "12 unread DMs in #design.",
+          "why": "Team is waiting on a call you owe them.",
+          "action": "Skim threads, drop decisions inline, snooze the rest.",
+          "draft": "Draft: Going with the second mock. Will ship by EOD."
+        }
+      ],
       "actionPlan": {
         "objective": "Triage mailroom",
         "cue": "Walk to the mailroom pile and press E.",
         "button": "Sort Mail",
         "steps": [
           { "label": "Sort envelopes", "detail": "Action tray first: separate client decisions from FYI noise." },
-          { "label": "Draft reply", "detail": "GPT-5.5 drafts the client decision response from the grouped thread." },
+          { "label": "Draft reply", "detail": "GPT-5.5 drafts the decision response from the grouped thread." },
           { "label": "Archive noise", "detail": "Confirmations and duplicate pings are swept back into the mailroom." }
         ]
       }
     },
     {
-      "id": "calendar-collision",
+      "key": "calendar",
       "station": "calendar",
       "icon": "calendar",
-      "title": "Back-to-Back Meetings",
       "severity": "Medium",
-      "metric": "6 meetings overlap before lunch.",
-      "why": "The design sync, vendor check-in, and prep block are trying to occupy the same hour.",
-      "action": "Protect the prep block, move the vendor check-in to 3:30 PM, and decline the duplicate status meeting.",
-      "draft": "Proposal: Keep Design Sync at 10:00, shift Vendor Check-in to 3:30, and replace Status Review with the project note.",
+      "burstCount": 4,
+      "timerMs": 36000,
+      "weight": 0.85,
+      "variants": [
+        {
+          "title": "Back-to-Back Meetings",
+          "metric": "6 meetings overlap before lunch.",
+          "why": "Design sync, vendor check-in, and prep block all collide.",
+          "action": "Protect the prep block, push vendor to 3:30, decline the duplicate status.",
+          "draft": "Proposal: Keep Design Sync at 10:00, shift Vendor to 3:30, drop Status Review."
+        },
+        {
+          "title": "Standup Conflict",
+          "metric": "Two standups stacked at 10 AM.",
+          "why": "Engineering and design both put you on the invite.",
+          "action": "Pick one, send a written async update to the other.",
+          "draft": "Update: Joining design standup. Engineering: see thread for blockers."
+        },
+        {
+          "title": "Prep Block At Risk",
+          "metric": "Vendor pushed onto focus hour.",
+          "why": "The 2 PM review needs prep — vendor wants the same slot.",
+          "action": "Reject vendor for today, propose tomorrow at the same time.",
+          "draft": "Reply: Locked for prep until 2 PM today. Tomorrow 11 AM works?"
+        }
+      ],
       "actionPlan": {
         "objective": "Fix calendar doors",
         "cue": "Walk to the calendar wall and press E.",
         "button": "Slot Doors",
         "steps": [
-          { "label": "Find overlaps", "detail": "The overlapping doors mark meetings trying to occupy the same hour." },
+          { "label": "Find overlaps", "detail": "Overlapping doors mark meetings trying to occupy the same hour." },
           { "label": "Protect focus", "detail": "The prep block stays fixed before the 2 PM review." },
           { "label": "Reschedule", "detail": "Vendor check-in moves later and the duplicate status meeting closes." }
         ]
       }
     },
     {
-      "id": "project-update",
+      "key": "filing",
       "station": "filing",
       "icon": "doc",
-      "title": "Decision Blocked",
       "severity": "Low",
-      "metric": "Q2 deck is waiting for review.",
-      "why": "The 2 PM meeting needs one slide from the Q2 deck and one task owner from the launch checklist.",
-      "action": "Summarize the stale doc, pull the required slide, and attach the owner list to the meeting note.",
-      "draft": "Summary: Q2 risk is timeline compression, not budget. Owner list: Maya on launch copy, Luis on analytics, Chen on support macros.",
+      "burstCount": 5,
+      "timerMs": 40000,
+      "weight": 0.7,
+      "variants": [
+        {
+          "title": "Decision Blocked",
+          "metric": "Q2 deck waiting for review.",
+          "why": "The 2 PM meeting needs one slide and one task owner from the launch checklist.",
+          "action": "Summarize the doc, pull the required slide, attach the owner list.",
+          "draft": "Summary: Q2 risk is timeline compression, not budget. Owners attached."
+        },
+        {
+          "title": "Owner List Missing",
+          "metric": "Launch checklist has 0 assignees.",
+          "why": "Eng + design + support all unassigned on the launch rows.",
+          "action": "Drop named owners against each row from the staffing sheet.",
+          "draft": "Owners: Maya (copy), Luis (analytics), Chen (support macros)."
+        },
+        {
+          "title": "Stale Doc Resurfaced",
+          "metric": "Vendor SOW from 2025-Q4 reopened.",
+          "why": "Procurement wants confirm-or-kill before they auto-renew.",
+          "action": "Skim, mark kill, drop the reason inline.",
+          "draft": "Decision: Kill SOW. Reason: vendor missed two QBR commitments."
+        }
+      ],
       "actionPlan": {
         "objective": "Rebuild context",
         "cue": "Walk to the filing cabinet and press E.",
