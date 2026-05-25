@@ -6,6 +6,7 @@ import { collidesAt } from "./world.js";
 import { findSituation, getNextUnresolvedSituation, getUnresolvedByStation } from "./scenario.js";
 import { updateHUD } from "./hud.js";
 import { audio } from "./audio.js";
+import { tickScheduler } from "./scheduler.js";
 
 export function setCameraMode(mode) {
   if (state.cameraMode === mode) return;
@@ -33,6 +34,7 @@ export function tick() {
   const elapsed = view.clock.getElapsedTime();
 
   updatePressure(dt, elapsed);
+  tickScheduler();
   state.currentChaos = THREE.MathUtils.damp(state.currentChaos, state.targetChaos, 2.2, dt);
 
   updatePlayer(dt, elapsed);
@@ -56,26 +58,31 @@ function updatePressure(dt, elapsed) {
     return;
   }
 
-  if (state.mode === "complete") {
-    state.noise = THREE.MathUtils.damp(state.noise, 0, 5, dt);
-    state.targetChaos = state.baseChaosTarget;
+  if (state.runOver) {
+    state.noise = THREE.MathUtils.damp(state.noise, 100, 1.2, dt);
+    state.targetChaos = 100;
     return;
   }
 
-  const remaining = scenario.situations.length - state.resolved.size;
-  const sinceStart = Math.max(0, elapsed - state.chaosStartedAt);
+  const active = state.situations.filter((s) => !s.resolved);
+  const expiredCount = active.filter((s) => s.expired).length;
+  const sinceStart = Math.max(0, elapsed - state.runStartedAt);
   const pressureWave = (Math.sin(elapsed * 1.7) + 1) * 4.5 + (Math.sin(elapsed * 3.4 + 1.2) + 1) * 2.6;
-  const sceneHeat = smoothstep(1.8, 8.5, sinceStart) * 20;
+  const sceneHeat = smoothstep(1.8, 8.5, sinceStart) * 14;
   const proximityRelief = state.nearSituationId ? 6 : 0;
   const modalRelief = modalOpen ? 12 : 0;
+
+  // Pressure rises with the number of active situations and the expired ones.
+  const queuePressure = active.length * 9 + expiredCount * 10;
   const targetNoise = THREE.MathUtils.clamp(
-    remaining * 14 + sceneHeat + pressureWave - state.resolved.size * 9 - proximityRelief - modalRelief,
+    queuePressure + sceneHeat + pressureWave - proximityRelief - modalRelief,
     0,
     100
   );
 
   state.noise = THREE.MathUtils.damp(state.noise, targetNoise, 2.4, dt);
-  state.targetChaos = THREE.MathUtils.clamp(state.baseChaosTarget + state.noise * 0.16, 14, 98);
+  state.baseChaosTarget = scenario.calm.chaos + active.length * 6 + expiredCount * 4;
+  state.targetChaos = THREE.MathUtils.clamp(state.baseChaosTarget + state.noise * 0.32, 14, 100);
 }
 
 function updatePlayer(dt, elapsed) {
@@ -147,7 +154,7 @@ function updateIsoCamera(dt, elapsed) {
   const camera = view.camera;
   const target = new THREE.Vector3(player.position.x * 0.1, 0.85, player.position.z * 0.07);
   const highChaosZoom = THREE.MathUtils.lerp(1.02, 0.92, smoothstep(0.52, 0.94, state.currentChaos / 100));
-  const targetZoom = state.mode === "complete" ? 1.08 : highChaosZoom;
+  const targetZoom = state.runOver ? 0.9 : highChaosZoom;
   camera.zoom = THREE.MathUtils.damp(camera.zoom, targetZoom, 2.2, dt);
   camera.updateProjectionMatrix();
 
@@ -176,17 +183,10 @@ function updateFpsCamera() {
 }
 
 function updateChaosObjects(elapsed) {
-  const sinceStart = state.started ? elapsed - state.chaosStartedAt : -10;
-
   view.chaosItems.forEach((item) => {
-    const reveal = smoothstep(item.delay, item.delay + 1.35, sinceStart);
+    const age = Math.max(0, elapsed - (item.spawnedAt ?? elapsed));
+    const reveal = smoothstep(0, 0.8, age);
     const object = item.object;
-
-    if (!state.started && !item.resolving) {
-      object.visible = false;
-      if (item.trail) item.trail.visible = false;
-      return;
-    }
 
     if (item.resolving) {
       const t = smoothstep(item.resolveAt, item.resolveAt + 1.15, elapsed);
@@ -198,12 +198,8 @@ function updateChaosObjects(elapsed) {
       } else {
         object.scale.copy(item.baseScale).multiplyScalar(Math.max(0.02, 1 - t * 0.86));
       }
-      if (item.trail) {
-        item.trail.visible = false;
-      }
-      if (t >= 1 && item.kind !== "door") {
-        object.visible = false;
-      }
+      if (item.trail) item.trail.visible = false;
+      if (t >= 1 && item.kind !== "door") object.visible = false;
       return;
     }
 
@@ -213,18 +209,19 @@ function updateChaosObjects(elapsed) {
       return;
     }
 
-    object.scale.copy(item.baseScale).multiplyScalar(0.35 + reveal * 0.65);
+    const pulse = item.pulseUntil > elapsed ? 1 + Math.sin((item.pulseUntil - elapsed) * 18) * 0.18 : 1;
+    object.scale.copy(item.baseScale).multiplyScalar((0.35 + reveal * 0.65) * pulse);
 
     if (item.kind === "mail") {
       object.position.lerpVectors(item.start, item.target, reveal);
       const chaosLevel = state.currentChaos / 100;
       const blockade = smoothstep(0.58, 0.82, chaosLevel);
       const orbit = smoothstep(0.82, 0.96, chaosLevel);
-      if (blockade > 0) {
+      if (blockade > 0 && item.blockTarget) {
         object.position.lerp(item.blockTarget, blockade * 0.56 * reveal);
       }
-      if (orbit > 0) {
-        const angle = elapsed * (0.78 + item.bob * 0.16) + item.seed;
+      if (orbit > 0 && item.orbitCenter) {
+        const angle = elapsed * (0.78 + (item.bob ?? 1) * 0.16) + item.seed;
         view.orbitVector.set(
           item.orbitCenter.x + Math.cos(angle) * randomRange(item.seed, 1.2, 2.4),
           item.orbitCenter.y + Math.sin(angle * 1.6) * 0.36,
@@ -232,12 +229,12 @@ function updateChaosObjects(elapsed) {
         );
         object.position.lerp(view.orbitVector, orbit * 0.68);
       }
-      object.position.y += Math.sin(elapsed * item.bob + item.seed) * 0.045 * reveal;
+      object.position.y += Math.sin(elapsed * (item.bob ?? 1) + item.seed) * 0.045 * reveal;
       object.rotation.z = Math.sin(elapsed * 2 + item.seed) * 0.12 * reveal;
       return;
     }
 
-    if (item.kind === "ping" && reveal > 0.92) {
+    if (item.kind === "ping" && reveal > 0.92 && item.center) {
       const angle = elapsed * item.speed + item.seed;
       object.position.set(
         item.center.x + Math.cos(angle) * item.radius,
@@ -253,42 +250,24 @@ function updateChaosObjects(elapsed) {
 
     object.position.lerpVectors(item.start, item.target, reveal);
     if (item.kind === "door") {
-      object.rotation.y = THREE.MathUtils.lerp(0, item.chaosRotation, reveal);
+      object.rotation.y = THREE.MathUtils.lerp(0, item.chaosRotation ?? 0, reveal);
       object.rotation.z = THREE.MathUtils.lerp(0, Math.sin(elapsed * 4 + item.seed) * 0.035, reveal);
     } else {
-      object.position.y += Math.sin(elapsed * item.bob + item.seed) * 0.045 * reveal;
+      object.position.y += Math.sin(elapsed * (item.bob ?? 1) + item.seed) * 0.045 * reveal;
       object.rotation.z = Math.sin(elapsed * 2 + item.seed) * 0.1 * reveal;
     }
   });
 }
 
-function updateCelebration(elapsed) {
-  const active = state.mode === "complete" && state.winStartedAt > 0 && elapsed - state.winStartedAt < 5;
-  view.celebrationItems.forEach((item, index) => {
-    const object = item.object;
-    object.visible = active;
-    if (!active) {
-      return;
-    }
-    const age = elapsed - state.winStartedAt + index * 0.045;
-    const t = (age % 2.2) / 2.2;
-    const arc = Math.sin(t * Math.PI);
-    object.position.set(
-      item.start.x + item.spread.x * (t - 0.15),
-      item.start.y + item.spread.y * arc + t * 0.8,
-      item.start.z + item.spread.z * (t - 0.2)
-    );
-    object.rotation.x = age * 3.2 + item.seed;
-    object.rotation.y = age * 2.1;
-    object.rotation.z = age * 4.4;
-    const size = 0.75 + arc * 0.45;
-    object.scale.setScalar(size);
+function updateCelebration() {
+  view.celebrationItems.forEach((item) => {
+    item.object.visible = false;
   });
 }
 
 function updateEnvironment(dt, elapsed) {
   const chaos = THREE.MathUtils.clamp((state.currentChaos - 12) / 88, 0, 1);
-  const pulse = state.started && state.mode !== "complete" ? Math.sin(elapsed * 5) * 0.08 * chaos : 0;
+  const pulse = state.started && !state.runOver ? Math.sin(elapsed * 5) * 0.08 * chaos : 0;
 
   view.ambientLight.intensity = THREE.MathUtils.lerp(1.58, 0.66, chaos);
   view.sunLight.intensity = THREE.MathUtils.lerp(1.92, 0.88, chaos) + pulse;
@@ -319,8 +298,8 @@ function updateEnvironment(dt, elapsed) {
 
 function updateManagerFace(chaos) {
   let key = "calm";
-  if (state.mode === "complete") {
-    key = "complete";
+  if (state.runOver) {
+    key = "gameover";
   } else if (chaos > 0.72) {
     key = "chaos";
   } else if (state.started) {
@@ -331,12 +310,12 @@ function updateManagerFace(chaos) {
     face.visible = faceKey === key;
   });
   if (refs.managerAvatar) {
-    refs.managerAvatar.textContent = { calm: "..", focus: ">>", chaos: "!!", complete: "OK" }[key];
+    refs.managerAvatar.textContent = { calm: "..", focus: ">>", chaos: "!!", gameover: "XX" }[key];
   }
 }
 
 function updateStationPrompt() {
-  if (!state.started || refs.managerModal.hidden === false) {
+  if (!state.started || state.runOver || refs.managerModal.hidden === false) {
     state.nearSituationId = null;
     refs.actionToast.classList.remove("show");
     refs.actionToast.setAttribute("aria-hidden", "true");
@@ -345,9 +324,10 @@ function updateStationPrompt() {
 
   let nearest = null;
   let nearestDistance = Infinity;
-  scenario.situations.forEach((situation) => {
-    if (state.resolved.has(situation.id)) return;
-    const station = stations[situation.station];
+  state.situations.forEach((situation) => {
+    if (situation.resolved) return;
+    const station = stations[situation.stationKey];
+    if (!station) return;
     const distance = view.player.position.distanceTo(station.position);
     if (distance < nearestDistance) {
       nearest = situation;
@@ -377,21 +357,24 @@ function updateObjective(elapsed) {
     return;
   }
 
-  if (state.mode === "complete") {
-    refs.objectiveTitle.textContent = "Office calm";
+  if (state.runOver) {
+    refs.objectiveTitle.textContent = "Shift Ended";
     return;
   }
 
   const situation = state.nearSituationId ? findSituation(state.nearSituationId) : getNextUnresolvedSituation();
   if (!situation) {
+    if (elapsed > state.copyLockedUntil) {
+      refs.objectiveTitle.textContent = "Hold the floor";
+      refs.managerCopy.textContent = "Catch your breath. The next one is coming.";
+    }
     return;
   }
   const plan = situation.actionPlan;
   refs.objectiveTitle.textContent = plan?.objective ?? situation.title;
   if (elapsed > state.copyLockedUntil) {
     refs.managerCopy.textContent = state.nearSituationId
-      ? `At ${stations[situation.station].label}: ${plan?.button ?? "resolve"} to cool this cluster.`
+      ? `At ${stations[situation.stationKey].label}: ${plan?.button ?? "resolve"} to cool this cluster.`
       : plan?.cue ?? situation.action;
   }
 }
-

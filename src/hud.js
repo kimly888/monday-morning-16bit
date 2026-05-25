@@ -38,7 +38,7 @@ export function bindEvents() {
   });
 
   refs.startButton.addEventListener("click", () => {
-    if (state.mode === "complete") {
+    if (state.runOver) {
       window.location.reload();
       return;
     }
@@ -115,6 +115,8 @@ export function resize() {
   view.fpsCamera.updateProjectionMatrix();
 }
 
+let lastRenderedSituationKey = "";
+
 export function updateHUD() {
   const value = Math.round(state.currentChaos);
   const noise = Math.round(state.noise);
@@ -126,6 +128,16 @@ export function updateHUD() {
   refs.noiseBar.style.width = `${THREE.MathUtils.clamp(noise, 0, 100)}%`;
   const hot = value > 65;
   refs.connectorStatus.innerHTML = `<span class="status-dot"></span><span>${hot ? "systems overloaded" : "systems nominal"}</span>`;
+
+  // Re-render situation cards whenever the active set or expiry state changes.
+  const key = state.situations
+    .map((s) => `${s.id}:${s.resolved ? "r" : s.expired ? "x" : "a"}`)
+    .join("|");
+  if (key !== lastRenderedSituationKey) {
+    lastRenderedSituationKey = key;
+    renderSituations();
+  }
+  updateTimerBars();
 }
 
 export function pulseRoom() {
@@ -162,38 +174,66 @@ export function renderConnectors(counts) {
   });
 }
 
+export function renderRunScore() {
+  if (!refs.runScore) return;
+  refs.runScore.textContent = String(state.runScore);
+}
+
 export function renderSituations() {
   refs.situationCards.innerHTML = "";
-  const unresolved = scenario.situations.filter((situation) => !state.resolved.has(situation.id)).length;
-  refs.dockCount.textContent = String(unresolved);
-  refs.dockLabel.textContent = unresolved === 1 ? "situation" : "situations";
+  const active = state.situations
+    .filter((s) => !s.resolved)
+    .sort((a, b) => a.expiresAt - b.expiresAt);
+  refs.dockCount.textContent = String(active.length);
+  refs.dockLabel.textContent = active.length === 1 ? "situation" : "situations";
 
-  scenario.situations.forEach((situation) => {
-    const resolved = state.resolved.has(situation.id);
+  active.forEach((situation) => {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = `situation-card ${resolved ? "resolved" : ""}`;
+    button.className = `situation-card ${situation.expired ? "expired" : ""}`;
     button.dataset.icon = situation.icon;
-    button.setAttribute("aria-label", `${situation.title}: ${situation.metric}`);
-    button.disabled = resolved || !state.started;
+    button.dataset.situationId = situation.id;
+    button.setAttribute("aria-label", `${situation.title}: ${situation.metric ?? ""}`);
+    button.disabled = !state.started || state.runOver;
 
     const icon = document.createElement("span");
     icon.className = "card-icon";
     icon.textContent = getIconGlyph(situation.icon);
 
     const title = document.createElement("h3");
-    title.textContent = resolved ? "Resolved" : situation.title;
+    title.textContent = situation.title;
 
     const metric = document.createElement("p");
-    metric.textContent = resolved ? "Office object settled." : situation.metric;
+    metric.textContent = situation.metric ?? "";
 
     const severity = document.createElement("span");
-    severity.className = `severity ${situation.severity.toLowerCase()}`;
-    severity.textContent = resolved ? "Clear" : situation.severity;
+    severity.className = `severity ${(situation.severity ?? "low").toLowerCase()}`;
+    severity.textContent = situation.expired ? "OVERDUE" : situation.severity ?? "Low";
 
-    button.append(icon, title, metric, severity);
+    const timer = document.createElement("span");
+    timer.className = "timer-bar";
+    timer.dataset.situationId = situation.id;
+    const timerFill = document.createElement("span");
+    timerFill.className = "timer-fill";
+    timer.append(timerFill);
+
+    button.append(icon, title, metric, severity, timer);
     button.addEventListener("click", () => openSituation(situation.id));
     refs.situationCards.append(button);
+  });
+}
+
+function updateTimerBars() {
+  const now = view.clock.getElapsedTime();
+  document.querySelectorAll(".situation-card .timer-bar").forEach((bar) => {
+    const id = bar.dataset.situationId;
+    const s = state.situations.find((x) => x.id === id);
+    if (!s) return;
+    const remaining = Math.max(0, s.expiresAt - now);
+    const ratio = THREE.MathUtils.clamp(remaining / (s.timerMs / 1000), 0, 1);
+    const fill = bar.firstElementChild;
+    if (fill) fill.style.width = `${ratio * 100}%`;
+    bar.dataset.expired = s.expired ? "true" : "false";
   });
 }
 

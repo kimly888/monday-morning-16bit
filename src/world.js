@@ -167,7 +167,7 @@ function buildDesk() {
     ["calm", "..", "#aaf6dc"],
     ["focus", ">>", "#f8bb54"],
     ["chaos", "!!", "#ff9b89"],
-    ["complete", "OK", "#a6e186"]
+    ["gameover", "XX", "#ff8a7a"]
   ];
   faces.forEach(([key, text, color]) => {
     const face = createTextSprite(text, { width: 72, height: 32, color, background: "rgba(0,0,0,0)" });
@@ -288,82 +288,180 @@ export function buildPlayer() {
   cube("player-hair", [0.56, 0.22, 0.5], [0, 1.76, -0.03], m.playerHair, view.player);
 }
 
+const STATION_BURST_PROFILE = {
+  mailroom: {
+    spawnCenter: new THREE.Vector3(5.4, 2.3, -5.05),
+    spread: new THREE.Vector3(0.7, 0.45, 0.18),
+    targetCenter: new THREE.Vector3(5.6, 1.0, -2.1),
+    targetSpread: new THREE.Vector3(1.9, 0.85, 2.2),
+    kinds: ["mail", "mail", "mail", "mail", "ping", "ping"]
+  },
+  calendar: {
+    spawnCenter: new THREE.Vector3(-1.5, 1.8, -5.62),
+    spread: new THREE.Vector3(2.4, 0.6, 0.05),
+    targetCenter: new THREE.Vector3(-1.3, 1.4, -5.0),
+    targetSpread: new THREE.Vector3(2.6, 0.6, 0.45),
+    kinds: ["door", "door", "door", "door"]
+  },
+  filing: {
+    spawnCenter: new THREE.Vector3(7.3, 1.6, -1.55),
+    spread: new THREE.Vector3(0.4, 0.55, 0.45),
+    targetCenter: new THREE.Vector3(6.5, 0.55, 0.8),
+    targetSpread: new THREE.Vector3(2.0, 0.55, 2.6),
+    kinds: ["doc", "task", "doc", "task", "doc"]
+  }
+};
+
+let chaosItemSeq = 0;
+
 export function buildChaosObjects() {
-  const m = view.materials;
-  for (let i = 0; i < 47; i += 1) {
-    const sprite = createIconSprite("mail", randomRange(i, 0.38, 0.58));
-    const start = new THREE.Vector3(5.4 + randomRange(i, -0.6, 0.6), 2.5 + randomRange(i + 3, -0.4, 0.45), -5.05);
-    const target = new THREE.Vector3(randomRange(i + 7, 3.8, 7.5), randomRange(i + 11, 0.45, 2.05), randomRange(i + 17, -4.45, 0.2));
-    addChaosItem({
-      kind: "mail",
-      station: "mailroom",
-      object: sprite,
+  // Chaos items are now spawned per-situation via addChaosBurst.
+  // This function exists so main.js can still call it at boot; it is a no-op.
+}
+
+export function addChaosBurst(stationKey, count) {
+  const profile = STATION_BURST_PROFILE[stationKey];
+  if (!profile) return [];
+  const now = view.clock.getElapsedTime();
+  const ids = [];
+
+  for (let i = 0; i < count; i += 1) {
+    const kind = profile.kinds[i % profile.kinds.length];
+    const seed = chaosItemSeq * 17.31 + 4.2;
+    const id = `chaos-${chaosItemSeq}`;
+    chaosItemSeq += 1;
+
+    const start = new THREE.Vector3(
+      profile.spawnCenter.x + randomRange(seed + 1, -profile.spread.x, profile.spread.x),
+      profile.spawnCenter.y + randomRange(seed + 2, -profile.spread.y, profile.spread.y),
+      profile.spawnCenter.z + randomRange(seed + 3, -profile.spread.z, profile.spread.z)
+    );
+    const target = new THREE.Vector3(
+      profile.targetCenter.x + randomRange(seed + 4, -profile.targetSpread.x, profile.targetSpread.x),
+      profile.targetCenter.y + randomRange(seed + 5, -profile.targetSpread.y, profile.targetSpread.y),
+      profile.targetCenter.z + randomRange(seed + 6, -profile.targetSpread.z, profile.targetSpread.z)
+    );
+
+    let object;
+    let extras = {};
+
+    if (kind === "mail") {
+      object = createIconSprite("mail", randomRange(seed, 0.38, 0.58));
+      extras = {
+        blockTarget: new THREE.Vector3(
+          randomRange(seed + 33, 2.2, 6.9),
+          randomRange(seed + 35, 0.38, 1.2),
+          randomRange(seed + 37, 0.25, 3.65)
+        ),
+        orbitCenter: new THREE.Vector3(3.3, 1.72, 0.94),
+        bob: randomRange(seed + 2, 0.8, 1.7)
+      };
+    } else if (kind === "ping") {
+      object = createIconSprite(chaosItemSeq % 2 ? "chatPurple" : "chatOrange", randomRange(seed, 0.42, 0.64));
+      extras = {
+        center: new THREE.Vector3(3.55, 2.1, 0.6),
+        radius: randomRange(seed + 8, 1.0, 2.45),
+        speed: randomRange(seed + 12, 0.9, 1.8),
+        trail: createTrail(chaosItemSeq)
+      };
+    } else if (kind === "door") {
+      object = createCalendarDoor(chaosItemSeq);
+      extras = {
+        chaosRotation: randomRange(seed, -0.45, 0.45),
+        cleanTarget: new THREE.Vector3(start.x, start.y, -5.54)
+      };
+    } else if (kind === "doc") {
+      object = createIconSprite(chaosItemSeq % 2 ? "doc" : "task", randomRange(seed, 0.44, 0.64));
+      extras = { bob: randomRange(seed + 22, 0.7, 1.5) };
+    } else if (kind === "task") {
+      const m = view.materials;
+      object = cube(
+        "task-cube",
+        [0.33, 0.33, 0.33],
+        [start.x, start.y, start.z],
+        chaosItemSeq % 2 ? view.materials.taskCube : view.materials.taskCubeBlue,
+        view.dynamicRoot
+      );
+      extras = { bob: randomRange(seed + 27, 0.3, 0.8) };
+    }
+
+    const item = {
+      id,
+      kind,
+      station: stationKey,
+      object,
       start,
       target,
-      blockTarget: new THREE.Vector3(randomRange(i + 33, 2.2, 6.9), randomRange(i + 35, 0.38, 1.2), randomRange(i + 37, 0.25, 3.65)),
-      orbitCenter: new THREE.Vector3(3.3, 1.72, 0.94),
-      delay: i * 0.025,
-      bob: randomRange(i + 2, 0.8, 1.7)
-    });
+      spawnedAt: now,
+      seed,
+      baseScale: object.scale.clone(),
+      pulseUntil: 0,
+      resolving: false,
+      removed: false,
+      ...extras
+    };
+
+    if (kind !== "task") {
+      view.dynamicRoot.add(object);
+    }
+    if (item.trail) {
+      item.trail.visible = false;
+      view.dynamicRoot.add(item.trail);
+    }
+
+    view.chaosItems.push(item);
+    ids.push(id);
   }
 
-  for (let i = 0; i < 12; i += 1) {
-    const sprite = createIconSprite(i % 2 ? "chatPurple" : "chatOrange", randomRange(i, 0.42, 0.64));
-    const center = new THREE.Vector3(3.55, 2.1, 0.6);
-    addChaosItem({
-      kind: "ping",
-      station: "mailroom",
-      object: sprite,
-      start: new THREE.Vector3(3.25, 1.8, 0.9),
-      target: new THREE.Vector3(3.25, 2.2, 0.9),
-      center,
-      radius: randomRange(i + 8, 1.0, 2.45),
-      speed: randomRange(i + 12, 0.9, 1.8),
-      delay: 0.5 + i * 0.08,
-      trail: createTrail(i)
-    });
-  }
+  return ids;
+}
 
-  for (let i = 0; i < 6; i += 1) {
-    const door = createCalendarDoor(i);
-    const start = new THREE.Vector3(-3.1 + i * 0.76, 1.45, -5.66);
-    const target = new THREE.Vector3(-2.8 + randomRange(i, -0.4, 0.85), 1.36 + randomRange(i + 2, -0.12, 0.62), -4.85 + randomRange(i + 5, -0.05, 0.3));
-    addChaosItem({
-      kind: "door",
-      station: "calendar",
-      object: door,
-      start,
-      target,
-      cleanTarget: new THREE.Vector3(-3.2 + i * 0.76, 1.48, -5.54),
-      delay: 0.22 + i * 0.13,
-      chaosRotation: randomRange(i, -0.45, 0.45)
-    });
-  }
+export function removeChaosItems(ids) {
+  if (!ids || ids.length === 0) return;
+  const idSet = new Set(ids);
+  const now = view.clock.getElapsedTime();
 
-  for (let i = 0; i < 7; i += 1) {
-    const doc = createIconSprite(i % 2 ? "doc" : "task", randomRange(i, 0.44, 0.64));
-    addChaosItem({
-      kind: "doc",
-      station: "filing",
-      object: doc,
-      start: new THREE.Vector3(7.3 + randomRange(i, -0.3, 0.22), 1.5 + randomRange(i + 2, -0.2, 0.6), -1.65),
-      target: new THREE.Vector3(randomRange(i + 14, 5.6, 7.85), randomRange(i + 16, 0.42, 1.0), randomRange(i + 18, -1.25, 2.9)),
-      delay: 0.75 + i * 0.09,
-      bob: randomRange(i + 22, 0.7, 1.5)
-    });
-  }
+  view.chaosItems.forEach((item, index) => {
+    if (!idSet.has(item.id) || item.resolving) return;
+    const station = stations[item.station];
+    const clean = item.kind === "door" && item.cleanTarget ? item.cleanTarget : station.cleanTarget;
+    item.resolving = true;
+    item.resolveAt = now + randomRange(index + 99, 0, 0.38);
+    item.resolveStart = item.object.position.clone();
+    item.resolveStartRotation = item.object.rotation.clone();
+    item.resolveTarget = new THREE.Vector3(
+      clean.x + randomRange(index + 31, -0.28, 0.28),
+      clean.y + randomRange(index + 37, -0.12, 0.18),
+      clean.z + randomRange(index + 41, -0.22, 0.22)
+    );
+  });
+}
 
-  for (let i = 0; i < 9; i += 1) {
-    const cubeItem = cube("task-cube", [0.33, 0.33, 0.33], [2.3, 1.35, 0.8], i % 2 ? m.taskCube : m.taskCubeBlue, view.dynamicRoot);
-    addChaosItem({
-      kind: "task",
-      station: "filing",
-      object: cubeItem,
-      start: new THREE.Vector3(2.3 + randomRange(i, -0.3, 0.4), 1.35 + randomRange(i + 1, -0.1, 0.2), 0.8),
-      target: new THREE.Vector3(randomRange(i + 21, 1.0, 5.4), 0.28, randomRange(i + 24, 0.2, 3.7)),
-      delay: 0.95 + i * 0.07,
-      bob: randomRange(i + 27, 0.3, 0.8)
-    });
+export function pulseChaosItems(ids) {
+  if (!ids || ids.length === 0) return;
+  const idSet = new Set(ids);
+  const now = view.clock.getElapsedTime();
+  view.chaosItems.forEach((item) => {
+    if (idSet.has(item.id)) {
+      item.pulseUntil = now + 1.4;
+    }
+  });
+}
+
+export function gcChaosItems() {
+  const now = view.clock.getElapsedTime();
+  for (let i = view.chaosItems.length - 1; i >= 0; i -= 1) {
+    const item = view.chaosItems[i];
+    if (item.resolving && now > item.resolveAt + 1.6 && !item.removed) {
+      item.object.visible = false;
+      view.dynamicRoot.remove(item.object);
+      if (item.trail) {
+        item.trail.visible = false;
+        view.dynamicRoot.remove(item.trail);
+      }
+      item.removed = true;
+      view.chaosItems.splice(i, 1);
+    }
   }
 }
 
@@ -387,18 +485,6 @@ export function buildCelebrationObjects() {
       spread: new THREE.Vector3(randomRange(i + 6, -3.8, 3.8), randomRange(i + 7, 1.5, 3.7), randomRange(i + 8, -2.2, 2.8))
     });
   }
-}
-
-function addChaosItem(item) {
-  item.object.visible = false;
-  item.baseScale = item.object.scale.clone();
-  item.seed = view.chaosItems.length * 17.31 + 4.2;
-  view.dynamicRoot.add(item.object);
-  if (item.trail) {
-    item.trail.visible = false;
-    view.dynamicRoot.add(item.trail);
-  }
-  view.chaosItems.push(item);
 }
 
 function createCalendarDoor(index) {
